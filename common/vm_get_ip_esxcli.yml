@@ -46,9 +46,23 @@
 - name: "Print the fact of primary MAC and IPv4 address for VM '{{ vm_name }}'"
   ansible.builtin.debug: var=vm_guest_mac_ipv4
 
+# Deployment already gathered NIC configuration before discovering the primary IP.
+- name: "Get single runtime port IP when MAC-based discovery fails"
+  ansible.builtin.shell: >-
+    ports=$(esxcli network vm port list -w {{ vm_world_id | quote }}) || exit $?;
+    printf '%s\n' "$ports" |
+    awk '/^[[:space:]]*Port ID:/ {n++} /IP Address:/ {ip=$3} END {if (n == 1) print ip}'
+  delegate_to: "{{ esxi_hostname }}"
+  register: single_nic_ip
+  changed_when: false
+  when:
+    - not vm_guest_mac_ipv4[vm_primary_nic_mac]
+    - ansible_play_name == 'deploy_vm'
+    - gather_network_facts.network_data | default({}) | length == 1
+
 - name: "Set fact of VM guest IP with primary IP for VM '{{ vm_name }}'"
   ansible.builtin.set_fact:
-    vm_guest_ip: "{{ vm_guest_mac_ipv4[vm_primary_nic_mac] }}"
+    vm_guest_ip: "{{ vm_guest_mac_ipv4[vm_primary_nic_mac] or (single_nic_ip.stdout | default('') | ansible.utils.ipv4) or '' }}"
 
 - name: "Print VM guest IP address"
   ansible.builtin.debug:
