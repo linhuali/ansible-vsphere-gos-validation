@@ -143,19 +143,22 @@
       debug: var=ws_install_result
 
     - name: "Build VMware Modules"
-      ansible.builtin.shell: "vmware-modconfig --console --install-all 2>&1 | tee -a /tmp/vmware-modconfig.log"
+      ansible.builtin.shell: |
+        set -o pipefail
+        vmware-modconfig --console --install-all 2>&1 | tee -a /tmp/vmware-modconfig.log
+      args:
+        executable: /bin/bash
       delegate_to: "{{ host_machine_hostname }}"
       register: ws_module_build_result
       failed_when: >
+        ws_module_build_result.rc != 0 or
         (ws_module_build_result.stderr is defined and
         ws_module_build_result.stderr_lines | length > 0 and
         ('error' in (ws_module_build_result.stderr | lower))) or
         (ws_module_build_result.stdout is defined and
         (('error' in (ws_module_build_result.stdout | lower)) or
+        ('failed to get gcc information' in (ws_module_build_result.stdout | lower)) or
         ('unable to install all modules' in (ws_module_build_result.stdout | lower))))
-
-    - name: "Collect VMware module diagnostics after module build"
-      include_tasks: collect_ws_linux_module_diagnostics.yml
 
     #- name: "Reboot Linux host"
     #  ansible.builtin.reboot:
@@ -163,6 +166,10 @@
     #  delegate_to: "{{ host_machine_hostname }}"
     #  register: host_reboot_result
   always:
+    - name: "Collect VMware module diagnostics after module build"
+      include_tasks: collect_ws_linux_module_diagnostics.yml
+      when: ws_module_build_result is defined
+
     - name: "Get the vmware-installer log to local"
       include_tasks: ../common/dh_get_file.yml
       vars:
