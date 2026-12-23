@@ -63,6 +63,8 @@ remotedisplay.vnc.password = "{{ dh_vm_vnc_password }}"
 {% endif %}
 {% if dh_vm_firmware | lower == 'efi' %}
 uefi.secureBoot.enabled = "{{ dh_vm_secureboot_enabled }}"
+{% if dh_guest_unattend_install_conf | default('') is not match('LinuxMint/') %}
 bios.forceSetupOnce = "TRUE"
+{% endif %}
 {% endif %}
 msg.autoAnswer = "TRUE"

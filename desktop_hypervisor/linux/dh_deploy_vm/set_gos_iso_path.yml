@@ -78,6 +78,7 @@
              dh_guest_unattend_install_conf is match('Ubuntu/Desktop/Ubiquity') or
              dh_guest_unattend_install_conf is match('FreeBSD') or
              dh_guest_unattend_install_conf is match('Pardus') or
+             dh_guest_unattend_install_conf is match('LinuxMint/') or
              dh_guest_unattend_install_conf is match('Ubuntu/Server/') or
              dh_guest_unattend_install_conf is match('Ubuntu/Desktop/Subiquity')
           ) }}

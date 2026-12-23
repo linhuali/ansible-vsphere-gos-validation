@@ -175,6 +175,7 @@
         - dh_guest_unattend_install_conf is not match('Ubuntu/Desktop/Ubiquity')
         - dh_guest_unattend_install_conf is not match('FreeBSD')
         - dh_guest_unattend_install_conf is not match('Pardus')
+        - dh_guest_unattend_install_conf is not match('LinuxMint/')
 
     - name: "Add VM disk and replace CDROM config to vmx file"
       include_tasks: ../../common/set_disk_cdrom_in_vmx.yml
@@ -186,7 +187,8 @@
         dh_guest_unattend_install_conf is match('Debian') or
         dh_guest_unattend_install_conf is match('Ubuntu/Desktop/Ubiquity') or
         dh_guest_unattend_install_conf is match('FreeBSD') or
-        dh_guest_unattend_install_conf is match('Pardus')
+        dh_guest_unattend_install_conf is match('Pardus') or
+        dh_guest_unattend_install_conf is match('LinuxMint/')
 
     - name: "Copy new VM vmx file from local to Linux host"
       include_tasks: ../../../common/transfer_file_remote.yml
@@ -212,7 +214,9 @@
             screenshot_name: "start"
 
     - name: "Send keystrokes when VM firmware is EFI"
-      when: dh_vm_firmware | lower == 'efi'
+      when:
+        - dh_vm_firmware | lower == 'efi'
+        - dh_guest_unattend_install_conf is not match('LinuxMint/')
       block:
         - name: "Send keystrokes for SLES 16.0"
           ansible.builtin.shell: "vncdo -v -s {{ host_machine_hostname }}::{{ dh_vm_vnc_port }} key down pause 3 key down pause 3 key enter pause 3 key down pause 2 key enter pause 5"
@@ -256,7 +260,8 @@
         vm_wait_log_retries: 120
       when: >
         dh_guest_unattend_install_conf is match('Ubuntu/Server/') or
-        dh_guest_unattend_install_conf is match('Ubuntu/Desktop/Subiquity')
+        dh_guest_unattend_install_conf is match('Ubuntu/Desktop/Subiquity') or
+        dh_guest_unattend_install_conf is match('LinuxMint/')
 
     - name: "Wait autoinstall complete message appear in serial port output file"
       include_tasks: ../../common/dh_host_get_log.yml
@@ -290,6 +295,34 @@
       ansible.builtin.set_fact:
         #dh_vm_exists: "{{ dh_vm_check_exist }}"
         dh_vm_running_after_autoinstall: "{{ dh_vm_check_exist }}"
+
+    # The Linux Mint wrapper powers off after installation. Disconnect both ISO-backed
+    # CDROMs while it is stopped so the next boot cannot restart disk installation.
+    - name: "Prepare Linux Mint to boot from the installed disk"
+      when: dh_guest_unattend_install_conf is match('LinuxMint/')
+      block:
+        - name: "Wait for Linux Mint installation VM to power off"
+          ansible.builtin.command: "vmrun -T ws list"
+          delegate_to: "{{ host_machine_hostname }}"
+          become: true
+          become_user: "{{ dh_vm_username }}"
+          register: mint_vmrun_list
+          changed_when: false
+          until: dh_vm_vmx_path not in mint_vmrun_list.stdout_lines
+          retries: 30
+          delay: 2
+
+        - name: "Disconnect Linux Mint installation CDROMs"
+          ansible.builtin.lineinfile:
+            path: "{{ dh_vm_vmx_path }}"
+            regexp: '^{{ item.split(".deviceType")[0] | regex_escape }}\.present\s*='
+            line: '{{ item.split(".deviceType")[0] }}.present = "FALSE"'
+          loop: "{{ cdrom_config_vmx | select('search', '\\.deviceType = \"cdrom-') | list }}"
+          delegate_to: "{{ host_machine_hostname }}"
+
+        - name: "Set Linux Mint installation VM as powered off"
+          ansible.builtin.set_fact:
+            dh_vm_running_after_autoinstall: false
 
     - name: "Reset the vm config for ubuntu"
       include_tasks: ../utils/reset_vm_config.yml
